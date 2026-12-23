@@ -1,0 +1,105 @@
+/* Die Seite ist nur die Bühne – alles Bunte malt der Renderer auf das Canvas. */
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;          /* keine Scrollbalken, auch nicht auf dem Kiosk */
+  background: #05060d;       /* fast schwarz, damit die Neon-Farben leuchten */
+}
+
+#spielfeld {
+  display: block;
+  width: 100vw;              /* immer genau so groß wie der Bildschirm … */
+  height: 100vh;             /* … egal ob quer oder hochkant */
+  height: 100dvh;            /* Handy: ohne die Adressleiste des Browsers */
+  cursor: none;              /* Mauszeiger stört auf dem Kiosk */
+}
+
+/* Kiosk: Touch steuert nur das Spiel (siehe TouchSwipe) – kein Scrollen, Zoomen, Markieren, Lupen-Menü */
+html, body, #spielfeld {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+  /* Maus wird benutzt → Mauszeiger zeigen (bei Touch bleibt er unsichtbar, siehe TouchSwipe) */
+html.maus, html.maus body, html.maus #spielfeld { cursor: default !important; }
+  
+/* Auswahl-Menü am Display (StartMenu) – Größen in vmin: gleich groß auf Kiosk (hochkant) und Tisch (quer) */
+.startmenu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; cursor: none;
+  font-family: "Segoe UI", system-ui, sans-serif; color: #e8f6ff; touch-action: none; user-select: none; -webkit-user-select: none; }
+.startmenu[hidden] { display: none; }
+html.maus .startmenu { cursor: default; }
+html.maus .startmenu button { cursor: pointer; }
+.sm-card { position: relative; box-sizing: border-box; width: 88vmin; padding: 3vmin; display: flex; flex-direction: column; gap: 1.6vmin;
+  border-radius: 3vmin; background: rgba(8, 12, 32, 0.94); border: 0.3vmin solid rgba(0, 240, 255, 0.6); box-shadow: 0 0 5vmin rgba(0, 240, 255, 0.3); }
+.startmenu button { font: inherit; font-weight: 800; color: #aebbe0; border: 0.3vmin solid rgba(180, 200, 255, 0.2); border-radius: 1.8vmin;
+  background: rgba(255, 255, 255, 0.05); cursor: inherit; }
+.sm-title { text-align: center; font-size: 4.2vmin; font-weight: 900; letter-spacing: 0.3vmin; text-shadow: 0 0 2vmin rgb(0, 240, 255); }
+.startmenu .sm-x { position: absolute; top: 2vmin; right: 2vmin; width: 7vmin; height: 7vmin; font-size: 3vmin; }
+.sm-look { display: flex; align-items: stretch; gap: 1.5vmin; border-radius: 2vmin; }
+.sm-look button { width: 9vmin; font-size: 4vmin; color: #7ffcff; }
+.sm-look canvas { flex: 1; min-width: 0; height: 24vmin; }
+.sm-name { text-align: center; font-size: 2.8vmin; font-weight: 700; }
+.sm-row { display: flex; gap: 1.2vmin; border-radius: 2vmin; }
+.sm-row button { flex: 1; min-height: 8vmin; padding: 0.5vmin; font-size: 2.6vmin; white-space: nowrap; }
+.sm-row button span { margin-right: 0.8vmin; }
+.sm-row button.sel { color: #fff; border-color: #00f0ff; background: rgba(0, 240, 255, 0.2); box-shadow: 0 0 1.6vmin rgba(0, 240, 255, 0.4); }
+.sm-row[data-key="gegner"] button.sel { border-color: #ff3d7f; background: rgba(255, 61, 127, 0.22); box-shadow: 0 0 1.6vmin rgba(255, 61, 127, 0.4); }
+.sm-row[data-key="extras"] button.sel { border-color: #ffd166; background: rgba(255, 209, 102, 0.2); box-shadow: 0 0 1.6vmin rgba(255, 209, 102, 0.35); }
+.sm-help { text-align: center; font-size: 2.3vmin; color: #aebbe0; }
+.startmenu .sm-start { min-height: 10vmin; font-size: 4vmin; color: #031018; border: 0; background: linear-gradient(135deg, #00f0ff, #7ffcff); box-shadow: 0 0 3vmin rgba(0, 240, 255, 0.5); }
+.startmenu .fokus { outline: 0.4vmin solid #fff; outline-offset: 0.5vmin; }
+  
+/* Pfeil bei einer Kurve (TouchFx) */
+.tfx-pfeil { position: fixed; z-index: 50; pointer-events: none; box-sizing: border-box; }
+.tfx-pfeil { width: 5vmin; height: 5vmin; margin: -2.5vmin; animation: tfx-flug 0.4s ease-out forwards; }
+.tfx-pfeil::before { content: ""; position: absolute; inset: 20%; border: solid #fff; border-width: 0.8vmin 0.8vmin 0 0; transform: rotate(45deg);
+  filter: drop-shadow(0 0 1vmin #00f0ff); }
+@keyframes tfx-flug { from { transform: rotate(var(--w)) translateX(3vmin); opacity: 1; } to { transform: rotate(var(--w)) translateX(12vmin); opacity: 0; } }
+  
+/* ---------- Spiel auf dem Handy geöffnet (html.handy setzt spiel.js) ---------- */
+.handy .sm-card { width: min(94vw, 440px); max-height: 96dvh; padding: 16px; gap: 12px; border-radius: 20px; border-width: 1.5px; }
+.handy .startmenu button { border-radius: 12px; border-width: 1.5px; }
+.handy .sm-title { font-size: 20px; padding: 8px 0; letter-spacing: 1px; }
+.handy .startmenu .sm-x { top: 12px; right: 12px; width: 44px; height: 44px; font-size: 18px; }
+.handy .sm-look { gap: 8px; }
+.handy .sm-look button { width: 48px; font-size: 20px; }
+.handy .sm-look canvas { height: clamp(90px, 20dvh, 150px); }
+.handy .sm-name { font-size: 16px; }
+.handy .sm-row { gap: 8px; }
+.handy .sm-row button { min-height: 52px; font-size: 15px; }
+.handy .sm-row button span { margin-right: 6px; }
+.handy .sm-row button[data-act="gegner:handy"] { display: none; }   /* zweites Handy braucht einen großen Bildschirm */
+.handy .sm-help { font-size: 14px; }
+.handy .startmenu .sm-start { min-height: 60px; font-size: 21px; }
+
+.h-ui[hidden] { display: none; }
+.h-ui, .h-ui button { font-family: "Segoe UI", system-ui, sans-serif; touch-action: manipulation; }
+.h-pause { position: fixed; z-index: 20; top: 6px; right: 8px; width: 46px; height: 46px; padding: 0; border-radius: 14px;
+  border: 1.5px solid rgba(0, 240, 255, 0.5); background: rgba(8, 12, 32, 0.85); color: #7ffcff; font-size: 17px; font-weight: 900; letter-spacing: 2px; }
+.h-karte { position: fixed; z-index: 30; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box;
+  width: min(86vw, 340px); max-height: 94dvh; overflow: auto; padding: 24px 20px 18px; display: flex; flex-direction: column; gap: 12px; text-align: center;
+  color: #e8f6ff; border-radius: 22px; border: 1.5px solid rgba(0, 240, 255, 0.6); background: rgba(8, 12, 32, 0.96); box-shadow: 0 0 40px rgba(0, 240, 255, 0.25); }
+.h-karte p { margin: 0; }
+.h-titel { font-size: 28px; font-weight: 900; }
+.h-punkte { font-size: 38px; font-weight: 900; line-height: 1.1; color: #ff9f1c; }
+.h-rekord { font-size: 16px; font-weight: 700; color: #ffd166; }
+.h-info { font-size: 15px; color: #aebbe0; }
+.h-karte button { min-height: 54px; border-radius: 14px; font-size: 18px; font-weight: 800; }
+.h-gross { margin-top: 6px; border: 0; color: #031018; background: linear-gradient(135deg, #00f0ff, #7ffcff); }
+.h-klein { border: 1.5px solid rgba(180, 200, 255, 0.3); color: #cfe0ff; background: none; }
+@media (orientation: landscape) {
+  .handy .sm-card { width: min(94vw, 620px); padding: 10px 14px; gap: 6px; }
+  .handy .sm-title { font-size: 16px; padding: 2px 0; }
+  .handy .sm-look { padding: 0 52px; }
+  .handy .sm-look canvas { height: 18dvh; }
+  .handy .sm-row button { min-height: 40px; }
+  .handy .startmenu .sm-start { min-height: 46px; }
+  .handy .sm-help { display: none; }
+  .h-karte { padding: 14px 20px; gap: 6px; }
+  .h-titel { font-size: 22px; } .h-punkte { font-size: 28px; }
+  .h-karte button { min-height: 46px; }
+}
