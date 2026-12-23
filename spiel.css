@@ -72,7 +72,8 @@ html.maus .startmenu button { cursor: pointer; }
 .handy .sm-row { gap: 8px; }
 .handy .sm-row button { min-height: 52px; font-size: 15px; }
 .handy .sm-row button span { margin-right: 6px; }
-.handy .sm-row button[data-act="gegner:handy"] { display: none; }   /* zweites Handy braucht einen großen Bildschirm */
+.handy .sm-row button[data-act="gegner:hier"],
+.handy .sm-row button[data-act="gegner:handy"] { display: none; }   /* zu zweit nur am großen Bildschirm */
 .handy .sm-help { font-size: 14px; }
 .handy .startmenu .sm-start { min-height: 60px; font-size: 21px; }
 

@@ -1,4 +1,4 @@
-// Verbindung zwischen Bildschirm und Handy – direkt über WebRTC (PeerJS), ohne eigenen Server.
+// Verbindung zwischen Bildschirm und Handy – direkt über WebRTC (PeerJS), sonst über den Umweg (umweg.js).
 // Der öffentliche PeerJS-Dienst hilft nur beim Verbinden. Gleiche Methoden, die Game und PhoneInput erwarten.
 class PeerConnection {
   static ONLINE = 'https://mohamadalhadeportfolio.netlify.app/snake/';   // für den QR-Code, wenn das Spiel lokal geöffnet wurde
@@ -8,6 +8,10 @@ class PeerConnection {
 
   #seat;
   #peer = null;
+  #umweg = null;
+  #id = '';                      // zufällige Adresse, steht im QR-Code
+  #peerDa = false;
+  #umwegDa = false;
   #handys = new Map();           // Nummer → { conn, last, bereit }
   #zu = true;
   #pause = 1000;                 // Wartezeit bis zum nächsten Versuch, wächst bis 15 s
@@ -29,7 +33,17 @@ class PeerConnection {
 
   open() {
     this.#zu = false;
-    if (!this.#peer) this.#start();
+    if (this.#umweg) return;
+    this.#id = PeerConnection.#neueId();
+    const umweg = this.#umweg = Umweg.warte(this.#id, {
+      onBereit: () => { if (this.#umweg === umweg) { this.#umwegDa = true; this.#zeigeUrl(); } },
+      onLeitung: l => this.#umweg === umweg ? this.#neuesHandy(l) : l.close(),
+    });
+    this.#start();
+    clearInterval(this.#waechter);
+    this.#waechter = setInterval(() => {
+      for (const h of [...this.#handys.values()]) if (Date.now() - h.last > PeerConnection.STILLE_MS) h.weg();
+    }, 2000);
   }
 
   /** Ganz schließen (Spieler 2 wird nicht mehr gebraucht). Kurz warten, damit das "bye" noch ankommt. */
@@ -37,11 +51,13 @@ class PeerConnection {
     this.#zu = true;
     clearInterval(this.#waechter);
     const alt = this.#peer;
-    this.#peer = null;
+    const umweg = this.#umweg;
+    this.#peer = this.#umweg = null;
+    this.#peerDa = this.#umwegDa = false;
     this.#handys.clear();
     this.#setUrl('');
     this.#onPairing?.(false);
-    if (alt) setTimeout(() => alt.destroy(), 400);
+    setTimeout(() => { alt?.destroy(); umweg?.ende(); }, 400);
   }
 
   /** Nachricht ans Handy mit der Nummer "to". */
@@ -53,32 +69,37 @@ class PeerConnection {
   }
 
   #start() {
-    const peer = this.#peer = new Peer(PeerConnection.#neueId());
+    const peer = this.#peer = new Peer(this.#id, PEER_OPTIONEN);
     const aktuell = () => this.#peer === peer;
-    peer.on('open', id => {
+    peer.on('open', () => {
       if (!aktuell()) return;
       this.#pause = 1000;
       this.#onStatus?.(true);
-      this.#setUrl(PeerConnection.#adresse(id, this.#seat));
+      this.#peerDa = true;
+      this.#zeigeUrl();
     });
     peer.on('connection', conn => aktuell() ? this.#neuesHandy(conn) : conn.close());
     peer.on('error', err => console.warn('[Handy-Verbindung]', err.type));
     // Vermittlung weg: neue Handys können nicht kommen, verbundene spielen weiter
     peer.on('disconnected', () => {
       if (!aktuell()) return;
-      this.#setUrl('');
+      this.#peerDa = false;
+      this.#zeigeUrl();
       this.#onStatus?.(false);
       this.#spaeter(() => { if (aktuell() && !peer.destroyed && peer.disconnected) peer.reconnect(); });
     });
     peer.on('close', () => {
       if (!aktuell()) return;
-      this.#setUrl('');
+      this.#peerDa = false;
+      this.#zeigeUrl();
       this.#spaeter(() => { if (aktuell() && !this.#zu) this.#start(); });
     });
-    clearInterval(this.#waechter);
-    this.#waechter = setInterval(() => {
-      for (const h of [...this.#handys.values()]) if (Date.now() - h.last > PeerConnection.STILLE_MS) h.weg();
-    }, 2000);
+  }
+
+  /** QR-Code zeigen, sobald mindestens ein Weg offen ist. */
+  #zeigeUrl() {
+    const url = this.#peerDa || this.#umwegDa ? PeerConnection.#adresse(this.#id, this.#seat) : '';
+    if (url !== this.#joinUrl) this.#setUrl(url);
   }
 
   #spaeter(fn) {

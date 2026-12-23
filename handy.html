@@ -491,6 +491,7 @@ a.ghost { text-decoration: none; font-weight: 700; }
   </section>
 
   <script src="lib/peerjs.min.js"></script>
+  <script src="umweg.js"></script>
   <script>
 /**
  * Skin = «abstract» – der LOOK der Schlange (wie ein Kostüm).
@@ -2552,18 +2553,21 @@ class ControlPicker {
 
 /**
  * PhoneController = die Handy-Fernbedienung.
- * Verbindet sich direkt mit dem Bildschirm (WebRTC über PeerJS). Die Adresse steht im QR-Code hinter dem "#".
+ * Verbindet sich direkt mit dem Bildschirm (WebRTC über PeerJS) oder, wenn das nicht geht, über den Umweg (umweg.js). Die Adresse steht im QR-Code hinter dem "#".
  * Das Handy sendet: hello, join, dir, turn, action. Der Bildschirm antwortet mit Punkten, Game Over usw.
  */
 class PhoneController {
   static WARTEN_MS = 15000;
+  static VORSPRUNG_MS = 3500;
   #picker = null;
   #looks = null;               // Look-Auswahl beim Beitreten (SkinPicker)
   #modes = null;               // Spielart beim Beitreten (ModePicker)
   #quitTimer = null;
   #timer = null;
+  #vorsprung = null;
   #peer = null;
-  #conn = null;
+  #umweg = null;
+  #conn = null;                // die benutzte Leitung: direkt (WebRTC) oder Umweg
   #screen = 'status';
   #score = 0;
   #adresse;
@@ -2595,7 +2599,7 @@ class PhoneController {
     });
 
     setInterval(() => this.#send('ping'), 2000);             // Lebenszeichen
-    window.addEventListener('pagehide', () => this.#peer?.destroy());
+    window.addEventListener('pagehide', () => this.#trennen());
     window.addEventListener('pageshow', e => { if (e.persisted) this.connect(); });
     window.addEventListener('hashchange', () => location.reload());
     this.connect();
@@ -2607,32 +2611,60 @@ class PhoneController {
       return;
     }
     this.#status('Verbinde mit dem Bildschirm …', '', false);
-    this.#peer?.destroy();
-    const peer = this.#peer = new Peer();
+    this.#trennen();
+    const peer = this.#peer = new Peer(PEER_OPTIONEN);
     const aktuell = () => this.#peer === peer;
+    let ersatz = null, direktTot = false, abgelaufen = false;
     const fehler = (titel, text) => {
       if (!aktuell()) return;
-      clearTimeout(this.#timer);
-      this.#peer = this.#conn = null;
-      peer.destroy();
+      this.#trennen();
       this.#status(titel, text, true);
     };
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => fehler('Keine Verbindung', 'Prüfe das Internet auf beiden Geräten. Manche Firmennetze blockieren direkte Verbindungen.'), PhoneController.WARTEN_MS);
-    peer.on('error', err => {
-      if (err.type === 'peer-unavailable') fehler('QR-Code ist abgelaufen', 'Scanne den Code auf dem Bildschirm bitte neu.');
-      else if (!this.#conn?.open) fehler('Keine Verbindung', 'Prüfe das Internet auf beiden Geräten und versuche es noch einmal.');
-    });
-    peer.on('open', () => {
-      if (!aktuell() || this.#conn?.open) return;
-      const conn = this.#conn = peer.connect(this.#adresse, { reliable: true });
-      conn.on('open', () => { if (aktuell()) { clearTimeout(this.#timer); this.#zurAuswahl(); } });
-      conn.on('data', msg => { if (aktuell()) this.#onMessage(msg); });
+    // Der erste offene Weg gewinnt, der andere wird geschlossen
+    const nimm = conn => {
+      if (!aktuell() || this.#conn) { conn.close(); return; }
+      clearTimeout(this.#timer);
+      clearTimeout(this.#vorsprung);
+      this.#conn = conn;
+      conn.on('data', msg => { if (this.#conn === conn) this.#onMessage(msg); });
       conn.on('close', () => {
+        if (this.#conn !== conn) return;
         if (this.#screen === 'bye') { this.#conn = null; return; }
         fehler('Verbindung getrennt', 'Der Bildschirm wurde geschlossen, oder die Verbindung war kurz weg.');
       });
+      this.#zurAuswahl();
+    };
+    const ausweichen = () => { direktTot = true; if (ersatz) nimm(ersatz); };
+
+    this.#timer = setTimeout(() => abgelaufen
+      ? fehler('QR-Code ist abgelaufen', 'Scanne den Code auf dem Bildschirm bitte neu.')
+      : fehler('Keine Verbindung', 'Prüfe das Internet auf beiden Geräten und lass Snake am Bildschirm geöffnet.'), PhoneController.WARTEN_MS);
+    // Direkt ist schneller und bekommt darum einen Vorsprung. Danach zählt der Umweg.
+    this.#vorsprung = setTimeout(ausweichen, PhoneController.VORSPRUNG_MS);
+    this.#umweg = Umweg.suche(this.#adresse, l => { ersatz = l; if (direktTot) nimm(l); });
+
+    peer.on('error', err => {
+      if (!aktuell() || this.#conn) return;
+      if (err.type === 'peer-unavailable') abgelaufen = true;
+      ausweichen();
     });
+    peer.on('open', () => {
+      if (!aktuell() || this.#conn) return;
+      const conn = peer.connect(this.#adresse, { reliable: true });
+      conn.on('open', () => {
+        nimm(conn);
+        if (this.#conn === conn) { this.#umweg?.ende(); this.#umweg = null; }
+      });
+    });
+  }
+
+  #trennen() {
+    clearTimeout(this.#timer);
+    clearTimeout(this.#vorsprung);
+    const peer = this.#peer, umweg = this.#umweg;
+    this.#peer = this.#conn = this.#umweg = null;
+    peer?.destroy();
+    umweg?.ende();
   }
 
   join() {
